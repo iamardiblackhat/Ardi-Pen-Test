@@ -7,7 +7,7 @@ test('every public route has branded crawler metadata and a unique canonical',()
   const html=brandDocument('<html><head></head><body></body></html>',path);
   assert.equal(brandDocument(html,path),html);
   assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
-  assert.ok(html.includes(`href="https://ardi-pen-test-api-server-one.vercel.app${path}"`));
+  assert.ok(html.includes(`href="https://secure.omnelia.si${path}"`));
   assert.ok(html.includes('ardi-sec-social-en-v1.png'));
   assert.ok(html.includes('summary_large_image'));
   assert.ok(html.includes('site.webmanifest'));

@@ -23,7 +23,7 @@ await cp(path.join(repoRoot, "artifacts", "ardi", "dist", "public"), path.join(o
 const handler = `if (process.env.VERCEL === "1") {
   if (!process.env.TRUST_PROXY) process.env.TRUST_PROXY = "true";
   if (!process.env.CORS_ORIGIN) {
-    process.env.CORS_ORIGIN = "https://ardi-pen-test-api-server-one.vercel.app";
+    process.env.CORS_ORIGIN = "https://secure.omnelia.si,https://ardi-pen-test-api-server-one.vercel.app";
   }
   if (!process.env.DATABASE_POOL_MAX) process.env.DATABASE_POOL_MAX = "3";
 }

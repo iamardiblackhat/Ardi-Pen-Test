@@ -16,7 +16,7 @@ services:
       - key: TRUST_PROXY
         value: "true"
       - key: CORS_ORIGIN
-        value: https://ardi-pen-test-api-server-one.vercel.app
+        value: https://secure.omnelia.si,https://ardi-pen-test-api-server-one.vercel.app
       - key: DATABASE_POOL_MAX
         value: "3"
       - key: ARDI_RESEARCH_MODEL
