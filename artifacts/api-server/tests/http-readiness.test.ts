@@ -112,3 +112,38 @@ test('audit-log endpoint requires authentication and webhook URL validator block
   assert.equal(isSafeWebhookUrl('http://127.0.0.1:8080/admin'), false);
   assert.equal(isSafeWebhookUrl('https://hooks.slack.com/services/T000/B000/XXXX'), true);
 });
+
+test('compliance readiness mapping and incident handoff bundle enforce non-certification disclaimer and SHA-256 digest', async () => {
+  const unauth = await fetch(`${base}/api/reports/1/incident-handoff`);
+  assert.equal(unauth.status, 401);
+
+  const { mapFindingToReadinessControls } = await import('../src/lib/compliance-readiness');
+  const aiMap = mapFindingToReadinessControls({ title: 'Unauthenticated Ollama / Local LLM Model Gateway Exposed', category: 'ai_security', severity: 'high' });
+  assert.equal(aiMap.isAccreditedCertification, false);
+  assert.match(aiMap.disclaimer, /does not constitute accredited/i);
+  assert.ok(aiMap.controls.some((c) => c.framework === 'OWASP LLM Top 10'));
+  assert.ok(aiMap.controls.some((c) => c.framework === 'NIS2'));
+  assert.ok(aiMap.controls.some((c) => c.framework === 'ISO/IEC 27001:2022'));
+
+  const tlsMap = mapFindingToReadinessControls({ title: 'Missing HSTS Header', category: 'tls', severity: 'medium' });
+  assert.ok(tlsMap.controls.some((c) => c.framework === 'DORA'));
+
+  const { renderIncidentHandoffJson } = await import('../src/lib/report-renderer');
+  const raw = renderIncidentHandoffJson({
+    report: { id: 7, userId: 1, title: 'Q4 Audit', type: 'technical', status: 'ready', format: 'json', scanId: null, assetId: null, summary: null, downloadUrl: null, createdAt: new Date('2026-12-02T00:00:00Z') },
+    generatedAt: new Date('2026-12-02T10:00:00Z'),
+    owner: { name: 'Analyst', email: 'a@example.com', orgName: 'Omnelia' },
+    scan: null,
+    asset: null,
+    counts: { high: 1, low: 1 },
+    findings: [
+      { id: 1, userId: 1, title: 'Exposed .env', severity: 'critical', status: 'open', category: 'exposure', assetId: 1, scanId: 1, cve: null, cvss: 9.1, mitreId: 'T1552', mitreTactic: 'Credential Access', mitreTechnique: 'Unsecured Credentials', description: 'desc', remediation: 'fix', evidence: 'HTTP 200', notes: null, resolvedAt: null, createdAt: new Date('2026-12-02T09:00:00Z') },
+      { id: 2, userId: 1, title: 'Resolved Header', severity: 'low', status: 'resolved', category: 'headers', assetId: 1, scanId: 1, cve: null, cvss: 3.1, mitreId: 'T1190', mitreTactic: 'Initial Access', mitreTechnique: 'Exploit Public-Facing Application', description: 'desc', remediation: 'fix', evidence: null, notes: null, resolvedAt: new Date('2026-12-02T09:30:00Z'), createdAt: new Date('2026-12-02T09:00:00Z') },
+    ],
+  });
+  const bundle = JSON.parse(raw);
+  assert.equal(bundle.openFindingsCount, 1);
+  assert.equal(bundle.openFindings[0].title, 'Exposed .env');
+  assert.match(bundle.integrity.sha256EvidenceDigest, /^[a-f0-9]{64}$/);
+  assert.equal(bundle.escalation.contactUrl, 'https://omnelia.si/contact/?topic=security&service=secure&ref=ardi-sec-handoff');
+});

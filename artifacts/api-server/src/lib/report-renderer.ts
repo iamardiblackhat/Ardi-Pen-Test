@@ -1,5 +1,10 @@
 import type { findingsTable, assetsTable, scansTable, reportsTable } from "@workspace/db";
 import { buildBlueTeamDefense } from "./blue-team-defenses";
+import {
+  computeEvidenceDigest,
+  mapFindingToReadinessControls,
+  READINESS_DISCLAIMER,
+} from "./compliance-readiness";
 import type { WorkspaceBranding } from "./workspace-branding";
 type Report = typeof reportsTable.$inferSelect;
 type Finding = typeof findingsTable.$inferSelect;
@@ -31,6 +36,7 @@ export function renderReportJson(data: ReportData): string {
       },
       assessmentComplete: data.scan ? data.scan.status === "completed" : null,
       limitations: data.scan && data.scan.status !== "completed" ? ["This assessment did not complete. Recorded findings may be partial; absence of findings does not establish security."] : ["This report contains recorded findings and does not certify that a target is secure."],
+      readinessDisclaimer: READINESS_DISCLAIMER,
       summary: data.counts,
       findings: data.findings.map((f) => ({
         id: f.id,
@@ -42,11 +48,75 @@ export function renderReportJson(data: ReportData): string {
         cvss: f.cvss,
         mitre: { id: f.mitreId, tactic: f.mitreTactic, technique: f.mitreTechnique },
         compliance: buildBlueTeamDefense(f).compliance,
+        readinessControls: mapFindingToReadinessControls(f).controls,
         description: f.description,
         remediation: f.remediation,
         evidence: f.evidence,
         discoveredAt: f.createdAt.toISOString(),
       })),
+    },
+    null,
+    2,
+  );
+}
+
+/**
+ * Generates a timestamped, SHA-256 evidence-hashed Incident & Evidence-Preservation
+ * Handoff bundle for triage teams or escalation to Omnelia Secure.
+ */
+export function renderIncidentHandoffJson(data: ReportData): string {
+  const openFindings = data.findings
+    .filter((f) => f.status !== "resolved" && f.status !== "false_positive")
+    .map((f) => ({
+      id: f.id,
+      title: f.title,
+      severity: f.severity,
+      status: f.status,
+      category: f.category,
+      cve: f.cve,
+      cvss: f.cvss,
+      mitre: { id: f.mitreId, tactic: f.mitreTactic, technique: f.mitreTechnique },
+      readinessControls: mapFindingToReadinessControls(f).controls,
+      evidence: f.evidence,
+      notes: f.notes,
+      remediation: f.remediation,
+      discoveredAt: f.createdAt.toISOString(),
+    }));
+
+  const corePayload = {
+    schemaVersion: "1.0",
+    bundleType: "incident_evidence_handoff",
+    reportId: data.report.id,
+    title: data.report.title,
+    generatedAt: data.generatedAt.toISOString(),
+    owner: data.owner,
+    scope: {
+      asset: data.asset ? { id: data.asset.id, name: data.asset.name, target: data.asset.target } : null,
+      scan: data.scan ? { id: data.scan.id, name: data.scan.name, status: data.scan.status, type: data.scan.type } : null,
+    },
+    openFindingsCount: openFindings.length,
+    openFindings,
+  };
+
+  return JSON.stringify(
+    {
+      ...corePayload,
+      integrity: {
+        algorithm: "SHA-256",
+        sha256EvidenceDigest: computeEvidenceDigest(corePayload),
+      },
+      preservationChecklist: [
+        "Capture server, reverse-proxy, WAF, and authentication logs before applying configuration changes.",
+        "Rotate any exposed API keys, secrets, or session tokens immediately if exposure findings are present.",
+        "Isolate or restrict public access to high-risk exposed services before running verification re-tests.",
+        "If active unauthorised access is suspected, evaluate early-warning notification windows (e.g. NIS2 24-hour early warning to national CSIRT).",
+      ],
+      readinessDisclaimer: READINESS_DISCLAIMER,
+      escalation: {
+        provider: "Omnelia Secure (Omnelia SI)",
+        contactUrl: "https://omnelia.si/contact/?topic=security&service=secure&ref=ardi-sec-handoff",
+        platformUrl: "https://secure.omnelia.si/",
+      },
     },
     null,
     2,

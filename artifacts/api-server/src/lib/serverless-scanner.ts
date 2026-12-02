@@ -78,6 +78,47 @@ const SENSITIVE_PATHS: ReadonlyArray<{
       "Block access to dotfiles (/.env) at the web server or CDN edge and rotate any exposed secrets immediately.",
   },
   {
+    path: "/api/tags",
+    title: "Unauthenticated Ollama / Local LLM Model Gateway Exposed",
+    severity: "high",
+    cvss: 7.5,
+    category: "ai_security",
+    match: (status, body, contentType) =>
+      status === 200 &&
+      /json/i.test(contentType) &&
+      /"models"\s*:\s*\[/.test(body),
+    remediation:
+      "Place local LLM inference gateways behind authentication or private network boundaries (bind to 127.0.0.1 / VPN) and enforce rate limits.",
+  },
+  {
+    path: "/v1/models",
+    title: "Unauthenticated OpenAI-Compatible AI Inference Endpoint Exposed",
+    severity: "high",
+    cvss: 7.5,
+    category: "ai_security",
+    match: (status, body, contentType) =>
+      status === 200 &&
+      /json/i.test(contentType) &&
+      /"object"\s*:\s*"list"/.test(body) &&
+      /"data"\s*:\s*\[/.test(body),
+    remediation:
+      "Require bearer authentication on all /v1/* AI proxy endpoints, enforce strict tenant quotas, and restrict egress.",
+  },
+  {
+    path: "/.well-known/ai-plugin.json",
+    title: "Public AI Agent Plugin Manifest Exposed",
+    severity: "medium",
+    cvss: 5.3,
+    category: "ai_security",
+    match: (status, body, contentType) =>
+      status === 200 &&
+      /json/i.test(contentType) &&
+      /"schema_version"/.test(body) &&
+      /"api"\s*:/.test(body),
+    remediation:
+      "Verify that every tool endpoint declared in ai-plugin.json enforces strict authentication, input validation, and human-in-the-loop approval for state-changing actions.",
+  },
+  {
     path: "/.git/HEAD",
     title: "Exposed Git Repository Metadata (.git/HEAD)",
     severity: "high",

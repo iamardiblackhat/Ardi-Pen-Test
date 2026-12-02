@@ -2,6 +2,8 @@ import { Router } from "express";
 import { db, activityTable, findingsTable, assetsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { rateLimit } from "../middlewares/rate-limit";
+import { recordAuditEvent, safeValidationMessage } from "../lib/audit-log";
+import { mapFindingToReadinessControls } from "../lib/compliance-readiness";
 import { enrich } from "../lib/threat-intel";
 import { buildBlueTeamDefense } from "../lib/blue-team-defenses";
 import { runServerlessScan } from "../lib/serverless-scanner";
@@ -193,6 +195,7 @@ router.get("/findings/:id/defenses", async (req, res): Promise<void> => {
   res.json({
     findingId: f.id,
     ...defense,
+    complianceReadiness: mapFindingToReadinessControls(f),
   });
 });
 
@@ -265,12 +268,12 @@ router.post("/findings/:id/verify", rateLimit(6, 60_000), async (req, res): Prom
 });
 
 // PATCH /api/findings/:id
-router.patch("/findings/:id", async (req, res): Promise<void> => {
+router.patch("/findings/:id", rateLimit(30, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const paramParsed = UpdateFindingParams.safeParse({ id: parseInt(rawId, 10) });
   if (!paramParsed.success) { res.status(400).json({ error: "Invalid id" }); return; }
   const bodyParsed = UpdateFindingBody.safeParse(req.body);
-  if (!bodyParsed.success) { res.status(400).json({ error: bodyParsed.error.message }); return; }
+  if (!bodyParsed.success) { res.status(400).json({ error: safeValidationMessage(bodyParsed.error, "Invalid finding update.") }); return; }
 
   const updates: Record<string, unknown> = {};
   if (bodyParsed.data.status !== undefined) updates.status = bodyParsed.data.status;
@@ -283,6 +286,15 @@ router.patch("/findings/:id", async (req, res): Promise<void> => {
     .where(and(eq(findingsTable.id, paramParsed.data.id), eq(findingsTable.userId, req.user!.sub)))
     .returning();
   if (!f) { res.status(404).json({ error: "Not found" }); return; }
+  await recordAuditEvent({
+    userId: req.user!.sub,
+    type: "finding_triage_updated",
+    title: `Finding updated (#${f.id}): ${f.status}`,
+    description: `Finding "${f.title}" triage state updated to ${f.status}.`,
+    severity: "info",
+    req,
+    meta: { findingId: f.id, status: f.status },
+  });
   const assetMap = await getAssetMap(req.user!.sub);
   res.json(UpdateFindingResponse.parse(serializeFinding(f, assetMap.get(f.assetId) ?? "Unknown")));
 });

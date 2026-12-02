@@ -10,7 +10,12 @@ import {
   GetReportParams,
   GetReportResponse,
 } from "@workspace/api-zod";
-import { gatherReportData, renderReportHtml, renderReportJson } from "../lib/report-generator";
+import {
+  gatherReportData,
+  renderIncidentHandoffJson,
+  renderReportHtml,
+  renderReportJson,
+} from "../lib/report-generator";
 import { createOrGetReportShare, revokeReportShares } from "../lib/report-shares";
 
 const router = Router();
@@ -101,6 +106,34 @@ router.get("/reports/:id/download", async (req, res): Promise<void> => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${slug}.html"`);
   res.send(renderReportHtml(data));
+});
+
+// GET /api/reports/:id/incident-handoff — Timestamped, SHA-256 hashed evidence-preservation handoff bundle.
+router.get("/reports/:id/incident-handoff", rateLimit(10, 60_000), async (req, res): Promise<void> => {
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const parsed = GetReportParams.safeParse({ id: parseInt(rawId, 10) });
+  if (!parsed.success) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [report] = await db.select().from(reportsTable).where(and(eq(reportsTable.id, parsed.data.id), eq(reportsTable.userId, req.user!.sub)));
+  if (!report) { res.status(404).json({ error: "Not found" }); return; }
+
+  const data = await gatherReportData(req.user!.sub, report);
+  const slug = report.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || `report-${report.id}`;
+
+  await recordAuditEvent({
+    userId: req.user!.sub,
+    type: "incident_handoff_exported",
+    title: `Incident handoff exported: ${report.title}`,
+    description: `SHA-256 hashed incident & evidence-preservation handoff bundle exported for report #${report.id}.`,
+    severity: "info",
+    req,
+    meta: { reportId: report.id },
+  });
+
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="incident-handoff-${slug}.json"`);
+  res.send(renderIncidentHandoffJson(data));
 });
 
 // POST /api/reports/:id/share — Create or retrieve a 14-day public read-only client link

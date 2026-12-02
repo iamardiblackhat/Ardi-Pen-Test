@@ -18,7 +18,7 @@ type Scan = typeof scansTable.$inferSelect;
 
 import { SEVERITY_ORDER, type ReportData } from "./report-renderer";
 import { getWorkspaceBranding } from "./workspace-branding";
-export { renderReportHtml, renderReportJson } from "./report-renderer";
+export { renderReportHtml, renderReportJson, renderIncidentHandoffJson } from "./report-renderer";
 export type { ReportData } from "./report-renderer";
 
 /** Load everything a report needs, scoped to the owning user. */
