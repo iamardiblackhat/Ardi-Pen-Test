@@ -3,6 +3,7 @@ import { db, reportsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { lookupActiveReportShare } from "../lib/report-shares";
 import { gatherReportData, renderReportHtml } from "../lib/report-generator";
+import { sanitizeSharedEvidence } from "../lib/osint-guardrails";
 
 const router = Router();
 
@@ -34,7 +35,15 @@ router.get("/share/:token", async (req, res): Promise<void> => {
     return;
   }
 
-  const data = await gatherReportData(share.userId, report);
+  const rawData = await gatherReportData(share.userId, report);
+  const data = {
+    ...rawData,
+    findings: rawData.findings.map((f) => ({
+      ...f,
+      evidence: sanitizeSharedEvidence(f.evidence),
+      notes: sanitizeSharedEvidence(f.notes),
+    })),
+  };
   const baseHtml = renderReportHtml(data);
 
   // Inject a clean, non-printing toolbar at the top so clients can print or save as PDF with one click

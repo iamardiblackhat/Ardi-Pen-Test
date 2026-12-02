@@ -13,8 +13,71 @@ export interface ReadinessMappingResult {
   controls: ComplianceControlTag[];
 }
 
+export interface ExecutiveFindingSummary {
+  priorityLabel: "Immediate" | "High Priority" | "Scheduled" | "Low Priority" | "Informational";
+  recommendedTimeframe: string;
+  businessImpact: string;
+  plainLanguageSummary: string;
+}
+
 export const READINESS_DISCLAIMER =
-  "Readiness mapping only: links technical findings to relevant NIS2, ISO/IEC 27001:2022, DORA, and OWASP LLM Top 10 preparation controls. It does not constitute accredited third-party certification or legal compliance attestation.";
+  "Readiness mapping only: links technical findings to relevant NIS2, ISO/IEC 27001:2022, DORA, and OWASP LLM Top 10 preparation controls. It does not constitute accredited third-party certification, licensed auditing, or legal compliance attestation.";
+
+export function buildExecutiveSummary(finding: {
+  title: string;
+  severity: string;
+  category: string;
+}): ExecutiveFindingSummary {
+  const sev = finding.severity.toLowerCase();
+  const cat = finding.category.toLowerCase();
+
+  const priorityBySeverity: Record<string, { priorityLabel: ExecutiveFindingSummary["priorityLabel"]; recommendedTimeframe: string; businessImpact: string }> = {
+    critical: {
+      priorityLabel: "Immediate",
+      recommendedTimeframe: "Within 24 hours",
+      businessImpact: "High risk of unauthorised access, data exposure, or service disruption if left unaddressed.",
+    },
+    high: {
+      priorityLabel: "High Priority",
+      recommendedTimeframe: "Within 72 hours",
+      businessImpact: "Material security weakness that attackers can exploit to gain footholds or expose sensitive data.",
+    },
+    medium: {
+      priorityLabel: "Scheduled",
+      recommendedTimeframe: "Within 14 days",
+      businessImpact: "Moderate exposure that weakens defence-in-depth and increases operational or compliance risk.",
+    },
+    low: {
+      priorityLabel: "Low Priority",
+      recommendedTimeframe: "Within 30 days",
+      businessImpact: "Minor hardening gap with limited standalone impact; best addressed in routine maintenance.",
+    },
+  };
+
+  const tier = priorityBySeverity[sev] ?? {
+    priorityLabel: "Informational" as const,
+    recommendedTimeframe: "Review as needed",
+    businessImpact: "Informational observation recorded for visibility and baseline tracking.",
+  };
+
+  const plainByCategory: Record<string, string> = {
+    ai_security: `An AI or model-facing endpoint (${finding.title}) is exposed without sufficient access boundaries and should be locked down before wider use.`,
+    exposure: `Sensitive configuration or internal data (${finding.title}) is publicly reachable and should be restricted and rotated immediately.`,
+    tls: `Connection encryption (${finding.title}) has a gap that can weaken protection of visitor and customer traffic in transit.`,
+    headers: `Browser-level security protections (${finding.title}) are incomplete, reducing protection against client-side attacks.`,
+  };
+
+  const plainLanguageSummary =
+    plainByCategory[cat] ??
+    `${finding.title} was observed during testing and should be reviewed by engineering on the recommended ${tier.recommendedTimeframe.toLowerCase()} schedule.`;
+
+  return {
+    priorityLabel: tier.priorityLabel,
+    recommendedTimeframe: tier.recommendedTimeframe,
+    businessImpact: tier.businessImpact,
+    plainLanguageSummary,
+  };
+}
 
 export function mapFindingToReadinessControls(finding: {
   title: string;

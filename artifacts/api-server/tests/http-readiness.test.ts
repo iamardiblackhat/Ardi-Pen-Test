@@ -142,8 +142,54 @@ test('compliance readiness mapping and incident handoff bundle enforce non-certi
     ],
   });
   const bundle = JSON.parse(raw);
+  assert.equal(bundle.isAccreditedCertification, false);
   assert.equal(bundle.openFindingsCount, 1);
   assert.equal(bundle.openFindings[0].title, 'Exposed .env');
+  assert.equal(bundle.openFindings[0].executiveSummary.priorityLabel, 'Immediate');
   assert.match(bundle.integrity.sha256EvidenceDigest, /^[a-f0-9]{64}$/);
   assert.equal(bundle.escalation.contactUrl, 'https://omnelia.si/contact/?topic=security&service=secure&ref=ardi-sec-handoff');
+});
+
+test('OSINT guardrails reject private targets and strip raw credentials from shared indicators', async () => {
+  const { validatePublicOsintDomain, sanitizeIndicatorText, parseOsintPurpose } = await import('../src/lib/osint-guardrails');
+  assert.equal(validatePublicOsintDomain('localhost'), null);
+  assert.equal(validatePublicOsintDomain('127.0.0.1'), null);
+  assert.equal(validatePublicOsintDomain('192.168.1.10'), null);
+  assert.equal(validatePublicOsintDomain('internal.local'), null);
+  assert.equal(validatePublicOsintDomain('https://Omnelia.si/path'), 'omnelia.si');
+  assert.equal(parseOsintPurpose('incident_triage'), 'incident_triage');
+  assert.equal(parseOsintPurpose('unknown'), 'threat_research');
+
+  const dirty = 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig1234567890 key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz1234 password=MySecret123';
+  const clean = sanitizeIndicatorText(dirty);
+  assert.doesNotMatch(clean, /eyJhbGci/);
+  assert.doesNotMatch(clean, /AIzaSy/);
+  assert.doesNotMatch(clean, /MySecret123/);
+  assert.match(clean, /REDACTED/);
+});
+
+test('JSON and HTML reports include dual-audience executive summary and non-certification scope', async () => {
+  const { renderReportJson, renderReportHtml } = await import('../src/lib/report-renderer');
+  const sampleData = {
+    report: { id: 9, userId: 1, title: 'Dual Audience Report', type: 'executive', status: 'ready', format: 'json', scanId: null, assetId: 3, summary: null, downloadUrl: null, createdAt: new Date('2026-12-02T00:00:00Z') },
+    generatedAt: new Date('2026-12-02T11:00:00Z'),
+    owner: { name: 'Lead', email: 'lead@omnelia.si', orgName: 'Omnelia SI' },
+    scan: null,
+    asset: { id: 3, userId: 1, name: 'Main Web', type: 'web', target: 'https://omnelia.si', status: 'active', riskLevel: 'medium', tags: [], lastScannedAt: null, openFindings: 1, description: null, createdAt: new Date('2026-12-01T00:00:00Z') },
+    counts: { high: 1 },
+    findings: [
+      { id: 10, userId: 1, title: 'Unauthenticated OpenAI-Compatible AI Inference Endpoint Exposed', severity: 'high', status: 'open', category: 'ai_security', assetId: 3, scanId: 2, cve: null, cvss: 7.5, mitreId: 'T1190', mitreTactic: 'Initial Access', mitreTechnique: 'Exploit Public-Facing Application', description: 'Endpoint responds without auth', remediation: 'Require bearer auth', evidence: 'GET /v1/models -> 200', notes: null, resolvedAt: null, createdAt: new Date('2026-12-02T10:00:00Z') },
+    ],
+  };
+  const json = JSON.parse(renderReportJson(sampleData));
+  assert.equal(json.isAccreditedCertification, false);
+  assert.match(json.readinessDisclaimer, /not constitute accredited third-party certification/i);
+  assert.equal(json.findings[0].affectedAsset.target, 'https://omnelia.si');
+  assert.equal(json.findings[0].executiveSummary.priorityLabel, 'High Priority');
+  assert.ok(json.findings[0].readinessControls.some((c: { framework: string }) => c.framework === 'OWASP LLM Top 10'));
+
+  const html = renderReportHtml(sampleData);
+  assert.match(html, /Business Impact \(Plain Language\)/);
+  assert.match(html, /Technical Description/);
+  assert.match(html, /OWASP LLM Top 10/);
 });

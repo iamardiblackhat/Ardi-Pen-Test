@@ -1,10 +1,12 @@
 import type { findingsTable, assetsTable, scansTable, reportsTable } from "@workspace/db";
 import { buildBlueTeamDefense } from "./blue-team-defenses";
 import {
+  buildExecutiveSummary,
   computeEvidenceDigest,
   mapFindingToReadinessControls,
   READINESS_DISCLAIMER,
 } from "./compliance-readiness";
+import { sanitizeSharedEvidence } from "./osint-guardrails";
 import type { WorkspaceBranding } from "./workspace-branding";
 type Report = typeof reportsTable.$inferSelect;
 type Finding = typeof findingsTable.$inferSelect;
@@ -35,6 +37,7 @@ export function renderReportJson(data: ReportData): string {
         asset: data.asset ? { id: data.asset.id, name: data.asset.name, target: data.asset.target } : null,
       },
       assessmentComplete: data.scan ? data.scan.status === "completed" : null,
+      isAccreditedCertification: false,
       limitations: data.scan && data.scan.status !== "completed" ? ["This assessment did not complete. Recorded findings may be partial; absence of findings does not establish security."] : ["This report contains recorded findings and does not certify that a target is secure."],
       readinessDisclaimer: READINESS_DISCLAIMER,
       summary: data.counts,
@@ -44,9 +47,11 @@ export function renderReportJson(data: ReportData): string {
         severity: f.severity,
         status: f.status,
         category: f.category,
+        affectedAsset: data.asset ? { id: data.asset.id, name: data.asset.name, target: data.asset.target } : { id: f.assetId },
         cve: f.cve,
         cvss: f.cvss,
         mitre: { id: f.mitreId, tactic: f.mitreTactic, technique: f.mitreTechnique },
+        executiveSummary: buildExecutiveSummary(f),
         compliance: buildBlueTeamDefense(f).compliance,
         readinessControls: mapFindingToReadinessControls(f).controls,
         description: f.description,
@@ -73,12 +78,14 @@ export function renderIncidentHandoffJson(data: ReportData): string {
       severity: f.severity,
       status: f.status,
       category: f.category,
+      affectedAsset: data.asset ? { id: data.asset.id, name: data.asset.name, target: data.asset.target } : { id: f.assetId },
       cve: f.cve,
       cvss: f.cvss,
       mitre: { id: f.mitreId, tactic: f.mitreTactic, technique: f.mitreTechnique },
+      executiveSummary: buildExecutiveSummary(f),
       readinessControls: mapFindingToReadinessControls(f).controls,
-      evidence: f.evidence,
-      notes: f.notes,
+      evidence: sanitizeSharedEvidence(f.evidence),
+      notes: sanitizeSharedEvidence(f.notes),
       remediation: f.remediation,
       discoveredAt: f.createdAt.toISOString(),
     }));
@@ -94,6 +101,7 @@ export function renderIncidentHandoffJson(data: ReportData): string {
       asset: data.asset ? { id: data.asset.id, name: data.asset.name, target: data.asset.target } : null,
       scan: data.scan ? { id: data.scan.id, name: data.scan.name, status: data.scan.status, type: data.scan.type } : null,
     },
+    isAccreditedCertification: false,
     openFindingsCount: openFindings.length,
     openFindings,
   };
@@ -173,6 +181,9 @@ export function renderReportHtml(data: ReportData): string {
     ? findings
         .map((f) => {
           const defense = buildBlueTeamDefense(f);
+          const exec = buildExecutiveSummary(f);
+          const readiness = mapFindingToReadinessControls(f);
+          const readinessTags = readiness.controls.map((c) => `${c.framework} ${c.controlId}`).join(" · ");
           return `
       <section class="finding">
         <div class="finding-head">
@@ -180,12 +191,13 @@ export function renderReportHtml(data: ReportData): string {
           <h3>${esc(f.title)}</h3>
         </div>
         <table class="meta">
-          <tr><th>Status</th><td>${esc(f.status)}</td><th>Category</th><td>${esc(f.category)}</td></tr>
-          <tr><th>CVE</th><td>${esc(f.cve ?? "—")}</td><th>CVSS</th><td>${f.cvss ?? "—"}</td></tr>
+          <tr><th>Status</th><td>${esc(f.status)}</td><th>Priority</th><td>${esc(exec.priorityLabel)} (${esc(exec.recommendedTimeframe)})</td></tr>
+          <tr><th>Category</th><td>${esc(f.category)}</td><th>CVSS / CVE</th><td>${f.cvss ?? "—"} · ${esc(f.cve ?? "—")}</td></tr>
           <tr><th>MITRE</th><td colspan="3">${esc(f.mitreId)} · ${esc(f.mitreTactic)} · ${esc(f.mitreTechnique)}</td></tr>
-          <tr><th>Compliance</th><td colspan="3">OWASP: ${esc(defense.compliance.owaspTop10)} · SOC 2: ${esc(defense.compliance.soc2)} · ISO 27001: ${esc(defense.compliance.iso27001)}</td></tr>
+          <tr><th>Readiness</th><td colspan="3">${esc(readinessTags)} · OWASP: ${esc(defense.compliance.owaspTop10)}</td></tr>
         </table>
-        <h4>Description</h4><p>${esc(f.description)}</p>
+        <h4>Business Impact (Plain Language)</h4><p>${esc(exec.plainLanguageSummary)} ${esc(exec.businessImpact)}</p>
+        <h4>Technical Description</h4><p>${esc(f.description)}</p>
         <h4>Remediation</h4><p>${esc(f.remediation)}</p>
         ${f.evidence ? `<h4>Evidence</h4><pre>${esc(f.evidence)}</pre>` : ""}
       </section>`;

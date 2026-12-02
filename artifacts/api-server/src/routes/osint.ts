@@ -6,6 +6,12 @@ import {
 import { z } from "zod";
 import { rateLimit } from "../middlewares/rate-limit";
 import { logger } from "../lib/logger";
+import { recordAuditEvent } from "../lib/audit-log";
+import {
+  parseOsintPurpose,
+  sanitizeIndicatorText,
+  validatePublicOsintDomain,
+} from "../lib/osint-guardrails";
 import { scanLookalikeDomains } from "../lib/lookalike-scanner";
 import { renderDossierHtml } from "../lib/dossier-renderer";
 import { getWorkspaceBranding } from "../lib/workspace-branding";
@@ -42,8 +48,22 @@ router.post(
       return;
     }
     res.setHeader("Cache-Control", "no-store");
+    const purpose = parseOsintPurpose(req.headers["x-ardi-purpose"] ?? req.body?.purpose ?? parsed.data.objective);
     try {
-      res.json(await researchOpenSources(parsed.data));
+      const result = await researchOpenSources(parsed.data);
+      await recordAuditEvent({
+        userId: req.user!.sub,
+        type: "osint_lookup",
+        title: `OSINT research (${parsed.data.objective})`,
+        description: `Public-source research completed for region ${parsed.data.region} (purpose: ${purpose}).`,
+        severity: "info",
+        req,
+        meta: { objective: parsed.data.objective, region: parsed.data.region, purpose },
+      });
+      res.json({
+        ...result,
+        answer: sanitizeIndicatorText(result.answer),
+      });
     } catch (error) {
       logger.error({ err: error }, "Public-source research failed");
       const notConfigured =
@@ -61,9 +81,25 @@ router.get("/osint/domain/:domain", rateLimit(20, 60_000), async (req, res): Pro
   const rawDomain = Array.isArray(req.params.domain)
     ? req.params.domain[0]
     : req.params.domain;
+  const domain = validatePublicOsintDomain(rawDomain);
+  if (!domain) {
+    res.status(400).json({ error: "Enter a valid public domain name (private or local hosts are not permitted)." });
+    return;
+  }
+  const purpose = parseOsintPurpose(req.headers["x-ardi-purpose"] ?? req.query["purpose"]);
   res.setHeader("Cache-Control", "no-store");
   try {
-    res.json(await researchDomain(rawDomain));
+    const data = await researchDomain(domain);
+    await recordAuditEvent({
+      userId: req.user!.sub,
+      type: "osint_lookup",
+      title: `OSINT domain lookup: ${domain}`,
+      description: `Public domain intelligence lookup completed (purpose: ${purpose}).`,
+      severity: "info",
+      req,
+      meta: { domain, purpose },
+    });
+    res.json(data);
   } catch (error) {
     res.status(400).json({
       error:
@@ -81,9 +117,25 @@ router.get(
     const rawDomain = Array.isArray(req.params.domain)
       ? req.params.domain[0]
       : req.params.domain;
+    const domain = validatePublicOsintDomain(rawDomain);
+    if (!domain) {
+      res.status(400).json({ error: "Enter a valid public domain name (private or local hosts are not permitted)." });
+      return;
+    }
+    const purpose = parseOsintPurpose(req.headers["x-ardi-purpose"] ?? req.query["purpose"]);
     res.setHeader("Cache-Control", "no-store");
     try {
-      res.json(await scanLookalikeDomains(rawDomain));
+      const data = await scanLookalikeDomains(domain);
+      await recordAuditEvent({
+        userId: req.user!.sub,
+        type: "osint_lookup",
+        title: `OSINT lookalike check: ${domain}`,
+        description: `Lookalike domain monitoring completed (purpose: ${purpose}).`,
+        severity: "info",
+        req,
+        meta: { domain, purpose },
+      });
+      res.json(data);
     } catch (error) {
       res.status(400).json({
         error:
@@ -132,22 +184,33 @@ router.post(
       ]);
 
       const generatedAt = new Date().toISOString();
+      const sanitizedAnswer = sanitizeIndicatorText(research.answer);
       const html = renderDossierHtml({
         subject,
         region,
         generatedAt,
-        answer: research.answer,
+        answer: sanitizedAnswer,
         sources: research.sources,
         domainData,
         lookalikes,
         branding,
       });
 
+      await recordAuditEvent({
+        userId: req.user!.sub,
+        type: "osint_lookup",
+        title: `OSINT dossier generated (${objective})`,
+        description: `Public due diligence dossier compiled for region ${region}.`,
+        severity: "info",
+        req,
+        meta: { objective, region },
+      });
+
       res.json({
         subject,
         region,
         generatedAt,
-        answer: research.answer,
+        answer: sanitizedAnswer,
         sources: research.sources,
         domainData,
         lookalikes,
@@ -170,11 +233,12 @@ router.get(
   rateLimit(20, 60_000),
   async (req, res): Promise<void> => {
     const raw = Array.isArray(req.params.domain) ? req.params.domain[0] : req.params.domain;
-    const domain = (raw ?? "").trim().toLowerCase();
-    if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
-      res.status(400).json({ error: "Enter a valid domain like example.com." });
+    const domain = validatePublicOsintDomain(raw);
+    if (!domain) {
+      res.status(400).json({ error: "Enter a valid public domain like example.com." });
       return;
     }
+    res.setHeader("Cache-Control", "no-store");
     const audit = await runEmailDnsAudit(domain);
     res.json(audit);
   },
