@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { db, reportsTable, scansTable, assetsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
+import { rateLimit } from "../middlewares/rate-limit";
+import { recordAuditEvent, safeValidationMessage } from "../lib/audit-log";
 import {
   GetReportsResponse,
   CreateReportBody,
@@ -35,10 +37,10 @@ router.get("/reports", async (req, res): Promise<void> => {
 });
 
 // POST /api/reports
-router.post("/reports", async (req, res): Promise<void> => {
+router.post("/reports", rateLimit(15, 60_000), async (req, res): Promise<void> => {
   const parsed = CreateReportBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
+    res.status(400).json({ error: safeValidationMessage(parsed.error, "Invalid report parameters.") });
     return;
   }
 
@@ -102,7 +104,7 @@ router.get("/reports/:id/download", async (req, res): Promise<void> => {
 });
 
 // POST /api/reports/:id/share — Create or retrieve a 14-day public read-only client link
-router.post("/reports/:id/share", async (req, res): Promise<void> => {
+router.post("/reports/:id/share", rateLimit(10, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const parsed = GetReportParams.safeParse({ id: parseInt(rawId, 10) });
   if (!parsed.success) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -111,6 +113,16 @@ router.post("/reports/:id/share", async (req, res): Promise<void> => {
   if (!report) { res.status(404).json({ error: "Not found" }); return; }
 
   const share = await createOrGetReportShare(req.user!.sub, report.id, 14);
+  await recordAuditEvent({
+    userId: req.user!.sub,
+    type: "report_shared",
+    title: `Report share link created: ${report.title}`,
+    description: `A 14-day read-only share link was created for report #${report.id}.`,
+    severity: "info",
+    req,
+    meta: { reportId: report.id },
+  });
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     token: share.token,
     sharePath: `/api/share/${share.token}`,
@@ -119,12 +131,23 @@ router.post("/reports/:id/share", async (req, res): Promise<void> => {
 });
 
 // DELETE /api/reports/:id/share — Revoke all active public share links for this report
-router.delete("/reports/:id/share", async (req, res): Promise<void> => {
+router.delete("/reports/:id/share", rateLimit(20, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const parsed = GetReportParams.safeParse({ id: parseInt(rawId, 10) });
   if (!parsed.success) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const revokedCount = await revokeReportShares(req.user!.sub, parsed.data.id);
+  if (revokedCount > 0) {
+    await recordAuditEvent({
+      userId: req.user!.sub,
+      type: "report_share_revoked",
+      title: `Report share link revoked (#${parsed.data.id})`,
+      description: `${revokedCount} public share link(s) revoked for report #${parsed.data.id}.`,
+      severity: "info",
+      req,
+      meta: { reportId: parsed.data.id, revokedCount },
+    });
+  }
   res.json({ revoked: revokedCount > 0, revokedCount });
 });
 

@@ -15,6 +15,7 @@ import {
 } from "@workspace/api-zod";
 
 import { checkAssetLiveHealth } from "../lib/asset-health";
+import { safeValidationMessage } from "../lib/audit-log";
 
 const router = Router();
 
@@ -48,7 +49,7 @@ router.get("/assets", async (req, res): Promise<void> => {
 router.post("/assets", async (req, res): Promise<void> => {
   const parsed = CreateAssetBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
+    res.status(400).json({ error: safeValidationMessage(parsed.error, "Invalid asset parameters.") });
     return;
   }
   if (parsed.data.authorizationConfirmed !== true) {

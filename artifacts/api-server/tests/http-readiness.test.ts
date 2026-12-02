@@ -88,3 +88,27 @@ test('signed-in assistant tools build valid SDK JSON schemas and validate inputs
   assert.throws(()=>start.parse({assetId:'invalid'}));
   assert.deepEqual(start.parse({assetId:12}),{assetId:12,name:'ARDI authorised Pen Test',type:'full_stack'});
 });
+
+test('cron trigger fails closed without CRON_SECRET and rejects spoofed x-vercel-cron headers', async () => {
+  const prev = process.env['CRON_SECRET'];
+  delete process.env['CRON_SECRET'];
+  try {
+    const r1 = await fetch(`${base}/api/cron/weekly-monitor`, { headers: { 'x-vercel-cron': '1' } });
+    assert.equal(r1.status, 503);
+    process.env['CRON_SECRET'] = 'super-secret-cron-token';
+    const r2 = await fetch(`${base}/api/cron/weekly-monitor`, { headers: { 'x-vercel-cron': '1' } });
+    assert.equal(r2.status, 401);
+  } finally {
+    if (prev === undefined) delete process.env['CRON_SECRET'];
+    else process.env['CRON_SECRET'] = prev;
+  }
+});
+
+test('audit-log endpoint requires authentication and webhook URL validator blocks private SSRF targets', async () => {
+  const r = await fetch(`${base}/api/audit-log`);
+  assert.equal(r.status, 401);
+  const { isSafeWebhookUrl } = await import('../src/lib/workspace-webhooks');
+  assert.equal(isSafeWebhookUrl('http://169.254.169.254/latest/meta-data/'), false);
+  assert.equal(isSafeWebhookUrl('http://127.0.0.1:8080/admin'), false);
+  assert.equal(isSafeWebhookUrl('https://hooks.slack.com/services/T000/B000/XXXX'), true);
+});

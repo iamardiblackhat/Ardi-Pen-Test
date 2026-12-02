@@ -2,6 +2,8 @@ import { Router } from "express";
 import { startScan, cancelScan } from "../lib/scan-runner";
 import { db, scansTable, assetsTable, findingsTable } from "@workspace/db";
 import { and, desc, eq, lt } from "drizzle-orm";
+import { rateLimit } from "../middlewares/rate-limit";
+import { recordAuditEvent, safeValidationMessage } from "../lib/audit-log";
 import {
   GetScansResponse,
   CreateScanBody,
@@ -22,7 +24,7 @@ async function serializeScan(s: typeof scansTable.$inferSelect) {
   const asset = await db
     .select({ name: assetsTable.name })
     .from(assetsTable)
-    .where(eq(assetsTable.id, s.assetId));
+    .where(and(eq(assetsTable.id, s.assetId), eq(assetsTable.userId, s.userId)));
   return {
     id: s.id,
     name: s.name,
@@ -53,10 +55,10 @@ router.get("/scans", async (req, res): Promise<void> => {
 });
 
 // POST /api/scans
-router.post("/scans", async (req, res): Promise<void> => {
+router.post("/scans", rateLimit(10, 60_000), async (req, res): Promise<void> => {
   const parsed = CreateScanBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
+    res.status(400).json({ error: safeValidationMessage(parsed.error, "Invalid scan parameters.") });
     return;
   }
   // Without this check a bad (or someone else's) assetId creates a scan that
@@ -112,11 +114,15 @@ router.get("/scans/:id", async (req, res): Promise<void> => {
 });
 
 // POST /api/scans/:id/start
-router.post("/scans/:id/start", async (req, res): Promise<void> => {
+router.post("/scans/:id/start", rateLimit(6, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const parsed = StartScanParams.safeParse({ id: parseInt(rawId, 10) });
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  if (req.body && req.body.confirmAuthorization === false) {
+    res.status(400).json({ error: "Authorised scope and Rules of Engagement must be confirmed before starting a scan." });
     return;
   }
   const [existing] = await db
@@ -133,6 +139,16 @@ router.post("/scans/:id/start", async (req, res): Promise<void> => {
     return;
   }
 
+  // Verify the linked target asset is still owned by this tenant and in scope.
+  const [scopedAsset] = await db
+    .select({ id: assetsTable.id, name: assetsTable.name, target: assetsTable.target })
+    .from(assetsTable)
+    .where(and(eq(assetsTable.id, existing.assetId), eq(assetsTable.userId, req.user!.sub)));
+  if (!scopedAsset) {
+    res.status(400).json({ error: "Target asset is no longer in authorised scope." });
+    return;
+  }
+
   if (existing.status === "running") {
     res.status(409).json({ error: "Scan is already running." });
     return;
@@ -146,6 +162,17 @@ router.post("/scans/:id/start", async (req, res): Promise<void> => {
     return;
   }
 
+  const roeRef = typeof req.body?.roeReference === "string" ? req.body.roeReference.trim().slice(0, 120) : "";
+  await recordAuditEvent({
+    userId: req.user!.sub,
+    type: "scan_started",
+    title: `Scan started: ${existing.name}`,
+    description: `Authorised ${existing.type} scan launched against ${scopedAsset.target}${roeRef ? ` (ROE: ${roeRef})` : ""}.`,
+    severity: "info",
+    req,
+    meta: { scanId: existing.id, assetId: scopedAsset.id, scanType: existing.type },
+  });
+
   // On Vercel serverless functions, the container freezes once the HTTP response
   // is sent. Await completion so the scan finishes and persists findings.
   if (process.env.VERCEL === "1" && result.completion) {
@@ -155,12 +182,12 @@ router.post("/scans/:id/start", async (req, res): Promise<void> => {
   const [scan] = await db
     .select()
     .from(scansTable)
-    .where(eq(scansTable.id, parsed.data.id));
+    .where(and(eq(scansTable.id, parsed.data.id), eq(scansTable.userId, req.user!.sub)));
   res.json(StartScanResponse.parse(await serializeScan(scan!)));
 });
 
 // POST /api/scans/:id/stop
-router.post("/scans/:id/stop", async (req, res): Promise<void> => {
+router.post("/scans/:id/stop", rateLimit(20, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const parsed = StopScanParams.safeParse({ id: parseInt(rawId, 10) });
   if (!parsed.success) {
@@ -171,7 +198,7 @@ router.post("/scans/:id/stop", async (req, res): Promise<void> => {
   // a restart) fall through and mark the row stopped anyway, so the UI never
   // strands on a scan that no longer exists.
   const [ownedScan] = await db
-    .select({ id: scansTable.id })
+    .select({ id: scansTable.id, name: scansTable.name })
     .from(scansTable)
     .where(
       and(
@@ -199,6 +226,15 @@ router.post("/scans/:id/stop", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Not found" });
     return;
   }
+  await recordAuditEvent({
+    userId: req.user!.sub,
+    type: "scan_stopped",
+    title: `Scan stopped: ${ownedScan.name}`,
+    description: `Scan #${ownedScan.id} was manually stopped by the workspace operator.`,
+    severity: "info",
+    req,
+    meta: { scanId: ownedScan.id },
+  });
   res.json(StopScanResponse.parse(await serializeScan(scan)));
 });
 

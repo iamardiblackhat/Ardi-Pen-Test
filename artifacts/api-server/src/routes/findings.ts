@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db, activityTable, findingsTable, assetsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
+import { rateLimit } from "../middlewares/rate-limit";
 import { enrich } from "../lib/threat-intel";
 import { buildBlueTeamDefense } from "../lib/blue-team-defenses";
 import { runServerlessScan } from "../lib/serverless-scanner";
@@ -173,7 +174,10 @@ router.get("/findings/:id/defenses", async (req, res): Promise<void> => {
   const [f] = await db.select().from(findingsTable).where(and(eq(findingsTable.id, id), eq(findingsTable.userId, req.user!.sub)));
   if (!f) { res.status(404).json({ error: "Not found" }); return; }
 
-  const [asset] = await db.select({ target: assetsTable.target }).from(assetsTable).where(eq(assetsTable.id, f.assetId));
+  const [asset] = await db
+    .select({ target: assetsTable.target })
+    .from(assetsTable)
+    .where(and(eq(assetsTable.id, f.assetId), eq(assetsTable.userId, req.user!.sub)));
   const defense = buildBlueTeamDefense({
     id: f.id,
     title: f.title,
@@ -193,7 +197,7 @@ router.get("/findings/:id/defenses", async (req, res): Promise<void> => {
 });
 
 // POST /api/findings/:id/verify — one-click live re-test to verify remediation.
-router.post("/findings/:id/verify", async (req, res): Promise<void> => {
+router.post("/findings/:id/verify", rateLimit(6, 60_000), async (req, res): Promise<void> => {
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const id = parseInt(rawId, 10);
   if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }

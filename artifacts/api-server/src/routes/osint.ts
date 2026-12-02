@@ -57,10 +57,11 @@ router.post(
   },
 );
 
-router.get("/osint/domain/:domain", async (req, res): Promise<void> => {
+router.get("/osint/domain/:domain", rateLimit(20, 60_000), async (req, res): Promise<void> => {
   const rawDomain = Array.isArray(req.params.domain)
     ? req.params.domain[0]
     : req.params.domain;
+  res.setHeader("Cache-Control", "no-store");
   try {
     res.json(await researchDomain(rawDomain));
   } catch (error) {
