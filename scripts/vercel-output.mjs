@@ -68,12 +68,6 @@ await writeFile(
       routes: [
         {
           src: "/(.*)",
-          has: [{ type: "host", value: "(?:www\\.)?ardisec\\.com" }],
-          status: 308,
-          headers: { Location: "https://secure.omnelia.si/$1" },
-        },
-        {
-          src: "/(.*)",
           headers: {
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
