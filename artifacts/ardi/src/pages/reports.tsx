@@ -52,6 +52,27 @@ export default function Reports() {
     }
   }
 
+  async function downloadIncidentHandoff(report: Report) {
+    try {
+      const response = await fetch(`/api/reports/${report.id}/incident-handoff`, {
+        headers: { authorization: `Bearer ${auth.getToken() ?? ''}` },
+      });
+      if (!response.ok) throw new Error(`Handoff export failed with status ${response.status}`);
+      const blobUrl = URL.createObjectURL(await response.blob());
+      const disposition = response.headers.get('Content-Disposition') ?? '';
+      const filename = disposition.match(/filename="([^"]+)"/)?.[1] ?? `incident-handoff-${report.id}.json`;
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl; anchor.download = filename; document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      URL.revokeObjectURL(blobUrl);
+      toast({
+        title: 'Incident handoff exported',
+        description: 'SHA-256 hashed evidence-preservation bundle downloaded and recorded in your audit log.',
+      });
+    } catch {
+      toast({ title: 'Incident handoff export failed', description: 'Try again shortly.', variant: 'destructive' });
+    }
+  }
+
   async function download(report: Report) {
     if (!report.downloadUrl) return;
     try {
@@ -93,7 +114,7 @@ export default function Reports() {
   return (
     <main className="space-y-6 p-4 sm:p-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-3xl font-bold">Reports</h1><p className="mt-2 text-muted-foreground">Create a file from the targets, checks, and problems already stored, then preview, print as PDF, or download it.</p></div><CreateReportDialog open={dialogOpen} onOpenChange={setDialogOpen} /></header>
-      {reports.length ? <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Generated reports">{reports.map((report) => <ReportCard key={report.id} report={report} onDownload={download} onPreview={preview} onShare={shareReport} onRevokeShare={revokeShare} isShared={Boolean(sharedIds[report.id])} />)}</section> : <PageEmpty title="No reports yet" description="Generate a report from real workspace evidence." actionLabel="New report" onAction={() => setDialogOpen(true)} />}
+      {reports.length ? <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Generated reports">{reports.map((report) => <ReportCard key={report.id} report={report} onDownload={download} onPreview={preview} onShare={shareReport} onRevokeShare={revokeShare} onIncidentHandoff={downloadIncidentHandoff} isShared={Boolean(sharedIds[report.id])} />)}</section> : <PageEmpty title="No reports yet" description="Generate a report from real workspace evidence." actionLabel="New report" onAction={() => setDialogOpen(true)} />}
 
       <Dialog open={previewHtml !== null} onOpenChange={(open) => !open && setPreviewHtml(null)}>
         <DialogContent className="flex h-[85vh] max-w-4xl flex-col gap-3">

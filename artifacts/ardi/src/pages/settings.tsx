@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { User, Bell, Save, LogOut, Loader2, Palette, Webhook, KeyRound, Copy, Trash2, Send } from 'lucide-react';
+import { User, Bell, Save, LogOut, Loader2, Palette, Webhook, KeyRound, Copy, Trash2, Send, ShieldCheck, RefreshCw } from 'lucide-react';
 import { Button } from '@workspace/ardi-ds/components/ui/button';
 import { Input } from '@workspace/ardi-ds/components/ui/input';
 import { Label } from '@workspace/ardi-ds/components/ui/label';
@@ -57,6 +57,34 @@ export default function Settings() {
   const [creatingKey, setCreatingKey] = useState(false);
   const [freshKey, setFreshKey] = useState<string | null>(null);
 
+  // Tenant-scoped Workspace Audit Log state
+  interface AuditEventItem {
+    id: number;
+    type: string;
+    title: string;
+    description: string;
+    severity: string;
+    createdAt: string;
+  }
+  const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+
+  const loadAuditLog = () => {
+    const headers: Record<string, string> = auth.getToken()
+      ? { authorization: `Bearer ${auth.getToken()}` }
+      : {};
+    setLoadingAudit(true);
+    fetch('/api/audit-log?limit=20', { headers })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.events)) {
+          setAuditEvents(data.events as AuditEventItem[]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingAudit(false));
+  };
+
   useEffect(() => {
     let alive = true;
     const headers: Record<string, string> = auth.getToken()
@@ -90,6 +118,8 @@ export default function Settings() {
         setApiKeys(data.keys as ApiKeyItem[]);
       })
       .catch(() => {});
+
+    loadAuditLog();
 
     return () => {
       alive = false;
@@ -581,6 +611,38 @@ export default function Settings() {
               <Switch checked={checked} onCheckedChange={onChange} data-testid={testId} />
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Workspace Audit Log */}
+      <section>
+        <div className="flex items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3">
+            <ShieldCheck className="w-5 h-5 text-primary" />
+            <h2 className="text-lg font-bold">Workspace Audit Log</h2>
+          </div>
+          <Button size="sm" variant="outline" onClick={loadAuditLog} disabled={loadingAudit}>
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+        <div className="bg-card border border-card-border rounded-xl divide-y divide-border overflow-hidden">
+          {auditEvents.length > 0 ? (
+            auditEvents.map((ev) => (
+              <div key={ev.id} className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-sm">{ev.title}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{ev.description}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 text-xs font-mono text-muted-foreground">
+                  <span className="rounded border border-border px-2 py-0.5">{ev.type}</span>
+                  <span>{new Date(ev.createdAt).toLocaleString()}</span>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="p-5 text-xs text-muted-foreground">No security audit events recorded for this workspace yet.</p>
+          )}
         </div>
       </section>
 

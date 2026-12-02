@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Clock, Download, Eye, FileText, Link2, Loader2, Unlink } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, Download, Eye, FileText, Link2, Loader2, ShieldAlert, Unlink } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import type { Report } from '@workspace/api-client-react';
 import { Button } from '@workspace/ardi-ds/components/ui/button';
@@ -18,6 +18,7 @@ export function ReportCard({
   onPreview,
   onShare,
   onRevokeShare,
+  onIncidentHandoff,
   isShared,
 }: {
   report: Report;
@@ -25,6 +26,7 @@ export function ReportCard({
   onPreview: (report: Report) => void;
   onShare?: (report: Report) => void;
   onRevokeShare?: (report: Report) => void;
+  onIncidentHandoff?: (report: Report) => void;
   isShared?: boolean;
 }) {
   return (
@@ -58,6 +60,12 @@ export function ReportCard({
               <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               Download {report.format.toUpperCase()}
             </Button>
+            {onIncidentHandoff ? (
+              <Button size="sm" variant="outline" onClick={() => onIncidentHandoff(report)}>
+                <ShieldAlert className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Incident Handoff
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </footer>
