@@ -8,6 +8,9 @@ test('every public route has branded crawler metadata and a unique canonical',()
   assert.equal(brandDocument(html,path),html);
   assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
   assert.ok(html.includes(`href="https://secure.omnelia.si${path}"`));
+  assert.ok(html.includes('ardi-sec-icon-48.png'));
+  assert.ok(html.includes('SoftwareApplication'));
+  if(path==='/faq')assert.ok(html.includes('FAQPage'));
   assert.ok(html.includes('ardi-sec-social-en-v1.png'));
   assert.ok(html.includes('summary_large_image'));
   assert.ok(html.includes('site.webmanifest'));

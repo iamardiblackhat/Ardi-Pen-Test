@@ -34,7 +34,7 @@ function PublicInfoPage({
         <p className="ardi-info-eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
         <p className="ardi-info-intro">{introduction}</p>
-        <p className="ardi-info-date">Last updated 1 September 2026</p>
+        <p className="ardi-info-date">Last updated 2 December 2026</p>
         <div className="ardi-info-sections">
           {sections.map((section, index) => (
             <section key={section.heading}>
@@ -61,6 +61,8 @@ function PublicInfoPage({
         <Link href="/cookies">Cookies</Link>
         <Link href="/faq">FAQs</Link>
         <Link href="/security">Security</Link>
+        <a href="https://omnelia.si/services/secure/" target="_blank" rel="noopener noreferrer">Omnelia Secure</a>
+        <a href="https://omnelia.si/" target="_blank" rel="noopener noreferrer">Omnelia SI</a>
       </footer>
     </div>
   );
@@ -163,7 +165,7 @@ export function Faq() {
     <PublicInfoPage
       eyebrow="SUPPORT / FAQ"
       title="Common questions, direct answers."
-      introduction="Short answers about scope, testing, evidence, intelligence, and ARDI."
+      introduction="Direct answers about authorised scope, testing guardrails, NIS2 and ISO/IEC 27001:2022 readiness mapping, AI security checks, and Omnelia Secure."
       sections={[
         {
           heading: "What are the four homepage steps?",
@@ -171,19 +173,31 @@ export function Faq() {
         },
         {
           heading: "Does ARDI launch tests by itself?",
-          body: "ARDI guides users into the correct product route. A test should run only after an authorised target and the required assessment details are confirmed.",
+          body: "No. ARDI guides users into the right route, and scans run only after an authorised target and scope are explicitly confirmed.",
+        },
+        {
+          heading: "Does ARDI Sec cover NIS2, ISO/IEC 27001:2022, and DORA readiness?",
+          body: "ARDI Sec maps technical findings to NIS2 (including North Macedonia's Law on Security of Network and Information Systems, Official Gazette No. 135/2025), ISO/IEC 27001:2022 Annex A, and DORA preparation controls. Readiness mapping supports preparation and incident handoff planning (such as MKD-CIRT or national CSIRT reporting timelines), and is clearly distinct from accredited third-party certification or licensed auditing.",
+        },
+        {
+          heading: "Does ARDI Sec check AI and LLM application endpoints?",
+          body: "Yes. ARDI Sec runs safe, read-only checks for unauthenticated local LLM gateways, OpenAI-compatible inference proxies, and public AI agent plugin manifests, mapped to OWASP LLM Top 10 readiness controls.",
         },
         {
           heading: "Is threat intelligence live?",
-          body: "Threat intelligence appears only when a real source is connected. Ardi Sec does not show substitute dashboards or sample threat records when live intelligence is unavailable.",
+          body: "Threat intelligence appears only when a real source is connected. ARDI Sec does not show substitute dashboards or sample threat records when live intelligence is unavailable.",
         },
         {
           heading: "Is a finding proof of compromise?",
-          body: "No. A finding is evidence that requires review. Confirm the affected asset, technical detail, reproducibility, and scope before deciding what it means.",
+          body: "No. A finding is technical evidence that requires review. Confirm the affected asset, reproducibility, and scope before acting or exporting a SHA-256 hashed incident handoff bundle.",
         },
         {
-          heading: "Can I use Ardi Sec on any website?",
-          body: "No. Use it only where you own the target or have explicit permission to perform the stated security work.",
+          heading: "When should we use ARDI Sec versus Omnelia Secure?",
+          body: "Use ARDI Sec for ongoing authorised scans, OSINT domain research, SSL/email monitoring, and dual-audience evidence exports. Engage Omnelia Secure at omnelia.si/services/secure/ when you need a human-led scoped security review or incident response support.",
+        },
+        {
+          heading: "Can I use ARDI Sec on any website?",
+          body: "No. Use ARDI Sec only on systems you own or have explicit written permission to assess.",
         },
       ]}
     />
