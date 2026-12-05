@@ -1,6 +1,7 @@
 import { ArrowRight, Pause, Play } from "lucide-react";
 import { Link } from "wouter";
 import { heroScenes } from "@/features/security-home/security-home-content";
+import homepageCopy from "../homepage-copy.json";
 import { routes } from "@/shared/config/routes";
 
 type Props = {
@@ -39,16 +40,14 @@ export function SecurityHero(props: Props) {
             <i /> ARDI SEC / SECURITY OPERATIONS
           </p>
           <h1 id="ardi-hero-title">
-            Research people.
+            {homepageCopy.heading[0]}
             <br />
-            Check security.
+            {homepageCopy.heading[1]}
             <br />
-            <em>Get answers.</em>
+            <em>{homepageCopy.heading[2]}</em>
           </h1>
           <p className="ardi-v2-hero-lead">
-            Research people and companies using public information. Check
-            websites for security problems. Look up known cyber threats and
-            create reports, all with ARDI.
+            {homepageCopy.summary}
           </p>
           <div className="ardi-v2-hero-actions">
             <Link

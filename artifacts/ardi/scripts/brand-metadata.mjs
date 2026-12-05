@@ -2,9 +2,11 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const origin=new URL(process.env.ARDI_SITE_URL||'https://secure.omnelia.si');
 if(origin.protocol!=='https:'||origin.pathname!=='/'||origin.search||origin.hash||origin.username||origin.password)throw new Error('ARDI_SITE_URL must be an HTTPS origin');
+const homepageCopy=JSON.parse(await readFile(new URL('../src/features/security-home/homepage-copy.json',import.meta.url),'utf8'));
+const appShellTitle='Authorised Penetration Testing, OSINT & Security Workspace';
 const site=origin.origin,esc=value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
 export const pages={
- '/':'Authorised Penetration Testing, OSINT & Security Workspace',
+ '/':homepageCopy.title,
  '/capabilities':'Security Capabilities: Pentesting, OSINT & AI Security',
  '/security':'Authorised by Design: Scope, Isolation & Guardrails',
  '/intelligence':'Live Threat Intelligence, KEV & CVE Context',
@@ -37,10 +39,16 @@ const faqSchemaEntries=[
  ['When should we use ARDI Sec versus Omnelia Secure?','Use ARDI Sec for ongoing authorised scans, OSINT research, email/SSL monitoring and evidence exports. Engage Omnelia Secure at omnelia.si/services/secure/ when you need a human-led scoped security review or incident support.'],
  ['Can I use ARDI Sec on any website?','No. Use ARDI Sec only on systems you own or have explicit written permission to assess.']
 ];
-export function brandDocument(html,path='/'){
- const title=`${pages[path]||'Security workspace'} | ARDI Sec`,url=site+path,image=site+'/branding/ardi-sec-social-en-v1.png';
+export function brandDocument(html,path='/',{appShell=false}={}){
+ const title=`${(appShell?appShellTitle:pages[path])||'Security workspace'} | ARDI Sec`,url=site+path,image=site+'/branding/ardi-sec-social-en-v1.png';
  const description=descriptions[path]||descriptions['/'];
  html=html.replace(/<!-- BRAND:START -->[\s\S]*?<!-- BRAND:END -->/g,'').replace(/<title>[\s\S]*?<\/title>/g,'').replace(/<meta\b[^>]*(?:name="(?:description|robots|twitter:[^"]*|theme-color|application-name|apple-mobile-web-app-title)"|property="og:[^"]*")[^>]*>/g,'').replace(/<link\b[^>]*rel="(?:canonical|icon|shortcut icon|apple-touch-icon|manifest)"[^>]*>/g,'').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g,'');
+ html=html.replace(/<!-- ARDI HOME:START -->[\s\S]*?<!-- ARDI HOME:END -->/g,'');
+ if(path==='/'&&!appShell){
+  const [first,second,third]=homepageCopy.heading.map(esc);
+  const fallback=`<!-- ARDI HOME:START --><main style="max-width:72rem;margin:auto;padding:clamp(2rem,8vw,7rem) 1.5rem;color:#f0eeff;background:#100c2a"><p>ARDI SEC / SECURITY OPERATIONS</p><h1 style="font-size:clamp(2rem,6vw,4rem);line-height:1.08">${first}<br>${second}<br><em>${third}</em></h1><p style="max-width:36rem;line-height:1.6">${esc(homepageCopy.summary)}</p><nav aria-label="Explore ARDI Sec"><a style="color:#a1e5ff;text-decoration:underline" href="/capabilities">Explore the tools</a> · <a style="color:#a1e5ff;text-decoration:underline" href="/security">Security and authorised use</a></nav></main><!-- ARDI HOME:END -->`;
+  html=html.replace('<div id="root"></div>',`<div id="root">${fallback}</div>`);
+ }
  const nodes=[
   {'@type':'Organization','@id':site+'/#publisher',name:'Omnelia SI',url:'https://omnelia.si/',sameAs:['https://omnelia.si/services/secure/','https://omnelia.si/ardi/sec/']},
   {'@type':'WebSite','@id':site+'/#website',name:'ARDI Sec',url:site,image:site+'/branding/ardi-sec-icon-512.png',publisher:{'@id':site+'/#publisher'}},
@@ -57,6 +65,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const source=process.argv.includes('--source'),dir=new URL(source?'../':'../dist/public/',import.meta.url),template=await readFile(new URL('index.html',dir),'utf8');
  await writeFile(new URL('index.html',dir),brandDocument(template));
  if(!source){
+  await writeFile(new URL('_app-shell.html',dir),brandDocument(template,'/',{appShell:true}));
   for(const path of Object.keys(pages).filter(p=>p!=='/')){await mkdir(new URL(path.slice(1)+'/',dir),{recursive:true});await writeFile(new URL(path.slice(1)+'/index.html',dir),brandDocument(template,path));}
   await writeFile(new URL('sitemap.xml',dir),'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+Object.keys(pages).filter(p=>!['/login','/register'].includes(p)).map(p=>`<url><loc>${site+p}</loc></url>`).join('')+'</urlset>\n');
   await writeFile(new URL('robots.txt',dir),process.env.VERCEL_ENV==='preview'?'User-agent: *\nDisallow: /\n':`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /dashboard\nDisallow: /settings\nDisallow: /login\nDisallow: /register\nSitemap: ${site}/sitemap.xml\n`);

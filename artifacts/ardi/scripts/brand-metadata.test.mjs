@@ -27,3 +27,19 @@ test('share card and install icons have their declared dimensions',async()=>{
  assert.equal(manifest.name,'ARDI Sec');
  for(const icon of manifest.icons)await readFile(new URL('../public'+icon.src,import.meta.url));
 });
+test('only the homepage has meaningful, visible HTML before scripts run',()=>{
+ const template='<html><head></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
+ const html=brandDocument(template);
+ assert.equal(brandDocument(html),html);
+ assert.match(html,/<title>Authorised Penetration Testing &amp; OSINT \| ARDI Sec<\/title>/);
+ assert.match(html,/<h1[^>]*>Authorised testing\.<br>Public research\./);
+ assert.match(html,/systems you own or have permission to assess/);
+ for(const href of ['/capabilities','/security']){
+  assert.ok(html.includes(`href="${href}"`));
+ }
+ for(const [path, opts] of [['/security',{}],['/login',{}],['/',{appShell:true}]]){
+  const other=brandDocument(html,path,opts);
+  assert.match(other,/<div id="root"><\/div>/);
+  assert.doesNotMatch(other,/ARDI HOME:START|<h1/);
+ }
+});

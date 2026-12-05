@@ -1,3 +1,4 @@
+import homepageCopy from './homepage-copy.json';
 import { useHeroCarousel } from '@/features/security-home/hooks/use-hero-carousel';
 import { useEffect } from 'react';
 import { useArdiAssistant } from "@/features/ardi/ardi-assistant-provider";
@@ -17,7 +18,7 @@ export default function SecurityHomePage() {
   const hero = useHeroCarousel();
 
   useEffect(() => {
-    document.title = 'ARDI SEC | Investigate. Test. Prove.';
+    document.title = `${homepageCopy.title} | ARDI Sec`;
   }, []);
 
   return (
