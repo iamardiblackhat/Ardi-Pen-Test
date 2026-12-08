@@ -7,5 +7,29 @@
       "path": "/api/cron/weekly-monitor",
       "schedule": "0 8 * * 1"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "ardi-pen-test-api-server.vercel.app"
+        }
+      ],
+      "destination": "https://secure.omnelia.si/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "ardi-pen-test-api-server-one.vercel.app"
+        }
+      ],
+      "destination": "https://secure.omnelia.si/:path*",
+      "permanent": true
+    }
   ]
 }

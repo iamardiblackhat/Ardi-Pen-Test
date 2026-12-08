@@ -68,6 +68,12 @@ await writeFile(
       routes: [
         {
           src: "/(.*)",
+          has: [{ type: "host", value: "ardi-pen-test-api-server(?:-one)?\\.vercel\\.app" }],
+          status: 308,
+          headers: { Location: "https://secure.omnelia.si/$1" },
+        },
+        {
+          src: "/(.*)",
           headers: {
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
